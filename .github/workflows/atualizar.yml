@@ -10,10 +10,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Acessar Arquivos do Repositorio
-        uses: actions/checkout@v4 # <-- ATUALIZADO (Resolve o aviso do Node.js)
+        uses: actions/checkout@v4
 
       - name: Ligar Python no Servidor
-        uses: actions/setup-python@v5 # <-- ATUALIZADO (Resolve o aviso do Node.js)
+        uses: actions/setup-python@v5
         with:
           python-version: '3.10'
 
@@ -27,11 +27,9 @@ jobs:
           import sys
           
           print("Conectando ao Tesouro Transparente...")
-          # Isso disfarça o robô como se fosse um navegador comum, evitando o bloqueio do governo
           headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'}
           
           try:
-              # 1. Pega o link atualizado
               url_api = 'https://www.tesourotransparente.gov.br/ckan/api/3/action/package_show?id=emendas-parlamentares-individuais-e-de-bancada'
               r = requests.get(url_api, headers=headers, timeout=30)
               r.raise_for_status()
@@ -46,12 +44,12 @@ jobs:
                   f.write(r_csv.content)
                   
               print("Lendo e filtrando os dados...")
-              # "on_bad_lines='skip'" e "encoding_errors='ignore'" blindam o código contra linhas mal formatadas no portal do governo
               df = pd.read_csv('base_governo.csv', sep=';', dtype=str, encoding='utf-8', encoding_errors='ignore', on_bad_lines='skip')
               
               df_texto = df.apply(lambda row: '|'.join(row.astype(str)).lower(), axis=1)
               
-              mask_maringa = df_texto.str.contains('maring')
+              # AQUI ESTÁ A MÁGICA: Procura Maringá, mas destrói a linha se tiver "nova maring"
+              mask_maringa = df_texto.str.contains('maring') & ~df_texto.str.contains('nova maring')
               mask_municipio = df_texto.str.contains('munic')
               mask_especial = df_texto.str.contains('especial') | df_texto.str.contains('sim')
               
@@ -70,5 +68,5 @@ jobs:
           git config --global user.name 'Robo Emendas'
           git config --global user.email 'robo@github.com'
           git add maringa.csv
-          git commit -m "Atualizando base de Maringa" || echo "Nenhuma mudanca no dia de hoje"
+          git commit -m "Corrigindo filtro para excluir Nova Maringa" || echo "Nenhuma mudanca no dia de hoje"
           git push
