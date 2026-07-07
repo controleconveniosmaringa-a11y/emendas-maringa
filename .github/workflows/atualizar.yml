@@ -2,18 +2,18 @@ name: Atualizar Dados Tesouro
 
 on:
   schedule:
-    - cron: '0 8 * * *' # O GitHub vai rodar isso sozinho todo dia às 8h da manhã
-  workflow_dispatch: # Permite rodar clicando num botão manualmente
+    - cron: '0 8 * * *'
+  workflow_dispatch:
 
 jobs:
   baixar_e_filtrar:
     runs-on: ubuntu-latest
     steps:
       - name: Acessar Arquivos do Repositorio
-        uses: actions/checkout@v3
+        uses: actions/checkout@v4 # <-- ATUALIZADO (Resolve o aviso do Node.js)
 
       - name: Ligar Python no Servidor
-        uses: actions/setup-python@v4
+        uses: actions/setup-python@v5 # <-- ATUALIZADO (Resolve o aviso do Node.js)
         with:
           python-version: '3.10'
 
@@ -24,33 +24,45 @@ jobs:
         run: |
           import pandas as pd
           import requests
+          import sys
           
-          # 1. Pega o link atualizado do arquivo oficial
-          url_api = 'https://www.tesourotransparente.gov.br/ckan/api/3/action/package_show?id=emendas-parlamentares-individuais-e-de-bancada'
-          r = requests.get(url_api)
-          recursos = r.json()['result']['resources']
-          url_csv = next(res['url'] for res in recursos if res['format'].upper() == 'CSV')
+          print("Conectando ao Tesouro Transparente...")
+          # Isso disfarça o robô como se fosse um navegador comum, evitando o bloqueio do governo
+          headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'}
           
-          # 2. Baixa o CSV pesado rapidamente na memória do GitHub
-          r_csv = requests.get(url_csv)
-          with open('base_governo.csv', 'wb') as f:
-              f.write(r_csv.content)
+          try:
+              # 1. Pega o link atualizado
+              url_api = 'https://www.tesourotransparente.gov.br/ckan/api/3/action/package_show?id=emendas-parlamentares-individuais-e-de-bancada'
+              r = requests.get(url_api, headers=headers, timeout=30)
+              r.raise_for_status()
+              recursos = r.json()['result']['resources']
+              url_csv = next(res['url'] for res in recursos if res['format'].upper() == 'CSV')
               
-          df = pd.read_csv('base_governo.csv', sep=';', dtype=str)
-          
-          # 3. Transforma linhas em texto minúsculo para filtrar sem sofrer com acentos
-          df_texto = df.apply(lambda row: '|'.join(row.astype(str)).lower(), axis=1)
-          
-          mask_maringa = df_texto.str.contains('maring')
-          mask_municipio = df_texto.str.contains('munic')
-          mask_especial = df_texto.str.contains('especial') | df_texto.str.contains('sim')
-          
-          # 4. Cruza os dados: só deixa passar se atender as 3 regras simultaneamente
-          df_filtrado = df[mask_maringa & mask_municipio & mask_especial]
-          
-          # 5. Salva o resultado num arquivo levíssimo
-          df_filtrado.to_csv('maringa.csv', index=False, sep=',')
-          print(f"Sucesso! {len(df_filtrado)} linhas encontradas.")
+              print("Baixando arquivo...")
+              r_csv = requests.get(url_csv, headers=headers, timeout=120)
+              r_csv.raise_for_status()
+              
+              with open('base_governo.csv', 'wb') as f:
+                  f.write(r_csv.content)
+                  
+              print("Lendo e filtrando os dados...")
+              # "on_bad_lines='skip'" e "encoding_errors='ignore'" blindam o código contra linhas mal formatadas no portal do governo
+              df = pd.read_csv('base_governo.csv', sep=';', dtype=str, encoding='utf-8', encoding_errors='ignore', on_bad_lines='skip')
+              
+              df_texto = df.apply(lambda row: '|'.join(row.astype(str)).lower(), axis=1)
+              
+              mask_maringa = df_texto.str.contains('maring')
+              mask_municipio = df_texto.str.contains('munic')
+              mask_especial = df_texto.str.contains('especial') | df_texto.str.contains('sim')
+              
+              df_filtrado = df[mask_maringa & mask_municipio & mask_especial]
+              
+              df_filtrado.to_csv('maringa.csv', index=False, sep=',')
+              print(f"Sucesso! {len(df_filtrado)} linhas encontradas.")
+              
+          except Exception as e:
+              print(f"ERRO ENCONTRADO: {e}")
+              sys.exit(1)
         shell: python
 
       - name: Salvar (Commit) o resultado no GitHub
